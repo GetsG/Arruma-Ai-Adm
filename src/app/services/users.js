@@ -38,3 +38,19 @@ export async function atualizarPerfil(payload) {
     });
     return resposta.data;
 }
+
+// define (substitui) as categorias de atuação de um prestador
+export async function definirCategoriasPrestador(id, categoriaIds) {
+    const resposta = await axios.put(`${BASE_URL}/users/${id}/categorias`, { categorias: categoriaIds }, {
+        headers: { Authorization: `Bearer ${getToken()}` }
+    });
+    return resposta.data;
+}
+
+// ativa ou desativa um usuário
+export async function definirStatusUsuario(id, ativo) {
+    const resposta = await axios.put(`${BASE_URL}/users/${id}/status`, { ativo }, {
+        headers: { Authorization: `Bearer ${getToken()}` }
+    });
+    return resposta.data;
+}

@@ -52,3 +52,41 @@ export function relatorioOsPrazo(params = {}) {
 export function relatorioCargaPrestadores(params = {}) {
     return get('/relatorios/carga-prestadores', params)
 }
+
+// Comparativo mês a mês ou ano a ano (periodo, referencia)
+export function relatorioComparativo(params = {}) {
+    return get('/relatorios/comparativo', params)
+}
+
+// Relatório inteligente: índice de eficiência, destaques automáticos e gráficos (dias)
+export function relatorioInteligente(params = {}) {
+    return get('/relatorios/inteligente', params)
+}
+
+// baixa o PDF de um relatório (comparativo ou inteligente) — usa blob porque a rota exige o token
+export async function baixarRelatorioPdf(caminho, params, nomeArquivo) {
+    const resposta = await axios.get(`${BASE_URL}${caminho}`, {
+        params: limparParams({ ...params, formato: 'pdf' }),
+        headers: { Authorization: `Bearer ${getToken()}` },
+        responseType: 'blob',
+    })
+    const url = URL.createObjectURL(resposta.data)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = nomeArquivo
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    URL.revokeObjectURL(url)
+}
+
+// abre a versão HTML interativa do relatório inteligente numa aba nova
+export async function abrirInteligenteHtml(params) {
+    const resposta = await axios.get(`${BASE_URL}/relatorios/inteligente`, {
+        params: limparParams({ ...params, formato: 'html' }),
+        headers: { Authorization: `Bearer ${getToken()}` },
+    })
+    const blob = new Blob([resposta.data], { type: 'text/html' })
+    const url = URL.createObjectURL(blob)
+    window.open(url, '_blank')
+}

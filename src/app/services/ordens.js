@@ -53,3 +53,11 @@ export async function atualizarOrdemServico(idordem, payload) {
     });
     return resposta.data;
 }
+
+// exclui uma ordem de serviço (admin)
+export async function excluirOrdemServico(idordem) {
+    const resposta = await axios.delete(`${BASE_URL}/ordemservico/${idordem}`, {
+        headers: { Authorization: `Bearer ${getToken()}` }
+    });
+    return resposta.data;
+}

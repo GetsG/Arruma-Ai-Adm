@@ -405,6 +405,136 @@
     word-break: break-word;
 }
 
+/* ── Categorias de atuação (prestador) ── */
+.categoriasLista {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 2px;
+}
+
+.categoriaCheckbox {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: #374151;
+    cursor: pointer;
+
+    input {
+        accent-color: #2d7a3a;
+        width: 14px;
+        height: 14px;
+        cursor: pointer;
+    }
+}
+
+.categoriasMensagem {
+    font-size: 12px;
+    font-weight: 500;
+    margin-top: 2px;
+}
+
+.sucesso {
+    color: #16a34a;
+}
+
+.erro {
+    color: #dc2626;
+}
+
+.btnSalvarCategorias {
+    margin-top: 8px;
+    background: #2d7a3a;
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    padding: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.btnSalvarCategorias:hover:not(:disabled) {
+    background: #255f2e;
+}
+
+.btnSalvarCategorias:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+/* ── Status (ativar/desativar) ── */
+.inativoBadge {
+    display: inline-block;
+    margin-left: 6px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #6b7280;
+    background: #f3f4f6;
+    border-radius: 999px;
+    padding: 2px 8px;
+}
+
+.statusRow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.statusAtivo {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #16a34a;
+}
+
+.statusInativo {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #6b7280;
+}
+
+.btnDesativar {
+    background: #fff;
+    color: #dc2626;
+    border: 1.5px solid #fecaca;
+    border-radius: 8px;
+    padding: 6px 12px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.btnDesativar:hover:not(:disabled) {
+    background: #fef2f2;
+    border-color: #fca5a5;
+}
+
+.btnReativar {
+    background: #f0fdf4;
+    color: #16a34a;
+    border: 1.5px solid #bbf7d0;
+    border-radius: 8px;
+    padding: 6px 12px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.btnReativar:hover:not(:disabled) {
+    background: #dcfce7;
+}
+
+.btnDesativar:disabled,
+.btnReativar:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
 /* ── Paginação ── */
 .paginacao {
     display: flex;

@@ -4,7 +4,7 @@ import Nav from "../components/Nav/Nav"
 import { useAuth } from "@/hooks/useAuth"
 import { useRouter } from "next/navigation"
 import { reports, updateStatus } from "../services/reports"
-import { listarOrdensServico, listarOrdensServicoPrestador, atualizarOrdemServico, listarPrestadoresCompativeis, vincularPrestador } from "../services/ordens"
+import { listarOrdensServico, listarOrdensServicoPrestador, atualizarOrdemServico, listarPrestadoresCompativeis, vincularPrestador, excluirOrdemServico } from "../services/ordens"
 import styles from "./page.module.css"
 
 const LIMITE = 15
@@ -111,6 +111,11 @@ export default function Ordens() {
     const [carregandoPrestadores, setCarregandoPrestadores] = useState(false)
     const [erroPrestadores, setErroPrestadores] = useState(null)
     const [vinculandoId, setVinculandoId] = useState(null)
+
+    // exclusão de OS (admin)
+    const [confirmandoExclusaoOS, setConfirmandoExclusaoOS] = useState(null)
+    const [excluindoOS, setExcluindoOS] = useState(false)
+    const [erroExclusaoOS, setErroExclusaoOS] = useState(null)
 
     // deixa os campos da API (snake_case) no formato que a tela usa
     function mapearOrdens(ordensData) {
@@ -325,6 +330,38 @@ export default function Ordens() {
             })
         } finally {
             setSalvandoOS(false)
+        }
+    }
+
+    // abre o modal de confirmação pra excluir a OS selecionada
+    function abrirConfirmarExclusaoOS() {
+        setConfirmandoExclusaoOS(selecionada)
+        setErroExclusaoOS(null)
+    }
+
+    // fecha o modal sem excluir
+    function cancelarExclusaoOS() {
+        if (excluindoOS) return
+        setConfirmandoExclusaoOS(null)
+        setErroExclusaoOS(null)
+    }
+
+    // confirma a exclusão da OS e recarrega a listagem
+    async function confirmarExclusaoOS() {
+        if (!confirmandoExclusaoOS) return
+        setExcluindoOS(true)
+        setErroExclusaoOS(null)
+        try {
+            await excluirOrdemServico(confirmandoExclusaoOS.idordem)
+            setConfirmandoExclusaoOS(null)
+            setSelecionada(null)
+            setMensagemOS({ tipo: 'sucesso', texto: 'Ordem de serviço excluída com sucesso!' })
+            carregarDados()
+        } catch (err) {
+            const motivo = err.response?.data?.message || err.response?.data?.error
+            setErroExclusaoOS(motivo ? `Erro ao excluir: ${motivo}` : 'Não foi possível excluir a ordem de serviço.')
+        } finally {
+            setExcluindoOS(false)
         }
     }
 
@@ -565,13 +602,22 @@ export default function Ordens() {
                             <div className={styles.painelHeader}>
                                 <span className={styles.painelTitulo}>Detalhes da ordem de serviço</span>
                                 {!ehPrestador && (
-                                    <button
-                                        className={styles.painelEditar}
-                                        onClick={() => router.push(`/ocorrencias/editar/${selecionada.problemaid}`)}
-                                        title="Ver ocorrência de origem"
-                                    >
-                                        🔗
-                                    </button>
+                                    <div className={styles.painelHeaderAcoes}>
+                                        <button
+                                            className={styles.painelEditar}
+                                            onClick={() => router.push(`/ocorrencias/editar/${selecionada.problemaid}`)}
+                                            title="Ver ocorrência de origem"
+                                        >
+                                            🔗
+                                        </button>
+                                        <button
+                                            className={styles.painelExcluir}
+                                            onClick={abrirConfirmarExclusaoOS}
+                                            title="Excluir ordem de serviço"
+                                        >
+                                            🗑️
+                                        </button>
+                                    </div>
                                 )}
                             </div>
 
@@ -702,6 +748,28 @@ export default function Ordens() {
                         </div>
                     )}
                 </div>
+
+                {/* modal de confirmação pra excluir uma OS */}
+                {confirmandoExclusaoOS && (
+                    <div className={styles.modalOverlay} onClick={cancelarExclusaoOS}>
+                        <div className={styles.modalCard} onClick={e => e.stopPropagation()}>
+                            <h3>Excluir ordem de serviço?</h3>
+                            <p>
+                                Essa ação não pode ser desfeita. A OS <strong>{confirmandoExclusaoOS.protocolo}</strong> —
+                                {' '}{confirmandoExclusaoOS.tituloOs} — será removida permanentemente.
+                            </p>
+                            {erroExclusaoOS && <p className={styles.modalErro}>{erroExclusaoOS}</p>}
+                            <div className={styles.modalAcoes}>
+                                <button className={styles.modalCancelarBtn} onClick={cancelarExclusaoOS} disabled={excluindoOS}>
+                                    Cancelar
+                                </button>
+                                <button className={styles.modalExcluirBtn} onClick={confirmarExclusaoOS} disabled={excluindoOS}>
+                                    {excluindoOS ? 'Excluindo...' : 'Excluir'}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                )}
 
             </main>
         </div>

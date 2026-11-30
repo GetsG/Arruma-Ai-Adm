@@ -3,7 +3,8 @@ import { useEffect, useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
 import Nav from "../components/Nav/Nav"
 import { useAuth } from "@/hooks/useAuth"
-import { listarUsuarios } from "../services/users"
+import { listarUsuarios, definirCategoriasPrestador, definirStatusUsuario } from "../services/users"
+import { categories } from "../services/category"
 import styles from "./page.module.css"
 
 const LIMITE = 10
@@ -48,6 +49,16 @@ export default function Usuarios() {
     const [selecionado, setSelecionado] = useState(null)
     const [pagina, setPagina] = useState(1)
 
+    // categorias de atuação (só editável pra prestador)
+    const [categoriasDisponiveis, setCategoriasDisponiveis] = useState([])
+    const [categoriasSelecionadas, setCategoriasSelecionadas] = useState([])
+    const [salvandoCategorias, setSalvandoCategorias] = useState(false)
+    const [mensagemCategorias, setMensagemCategorias] = useState(null)
+
+    // ativar/desativar usuário
+    const [salvandoStatus, setSalvandoStatus] = useState(false)
+    const [mensagemStatus, setMensagemStatus] = useState(null)
+
     // busca todos os usuários e já deixa de fora quem não for admin/prestador (ex: cidadão)
     useEffect(() => {
         setIsLoading(true)
@@ -58,6 +69,63 @@ export default function Usuarios() {
             .catch(err => console.error('Erro ao buscar usuários:', err))
             .finally(() => setIsLoading(false))
     }, [])
+
+    // lista de categorias pro checklist do prestador
+    useEffect(() => {
+        categories().then(lista => setCategoriasDisponiveis(lista || [])).catch(() => {})
+    }, [])
+
+    // toda vez que troca o usuário selecionado, recarrega as categorias marcadas nele
+    useEffect(() => {
+        setCategoriasSelecionadas(selecionado?.categorias?.map(c => c.categoriaid) || [])
+        setMensagemCategorias(null)
+        setMensagemStatus(null)
+    }, [selecionado?.usuarioid])
+
+    // marca/desmarca uma categoria na edição (ainda não salva)
+    function toggleCategoria(categoriaid) {
+        setCategoriasSelecionadas(prev => (
+            prev.includes(categoriaid) ? prev.filter(id => id !== categoriaid) : [...prev, categoriaid]
+        ))
+    }
+
+    // substitui as categorias do prestador selecionado pelas marcadas no checklist
+    async function handleSalvarCategorias() {
+        if (!selecionado) return
+        setSalvandoCategorias(true)
+        setMensagemCategorias(null)
+        try {
+            const resposta = await definirCategoriasPrestador(selecionado.usuarioid, categoriasSelecionadas)
+            const categoriasAtualizadas = resposta.categorias || []
+            setUsuarios(prev => prev.map(u => u.usuarioid === selecionado.usuarioid ? { ...u, categorias: categoriasAtualizadas } : u))
+            setSelecionado(prev => prev ? { ...prev, categorias: categoriasAtualizadas } : prev)
+            setMensagemCategorias({ tipo: 'sucesso', texto: 'Categorias atualizadas com sucesso!' })
+        } catch (err) {
+            const motivo = err.response?.data?.message || err.response?.data?.error
+            setMensagemCategorias({ tipo: 'erro', texto: motivo ? `Erro: ${motivo}` : 'Erro ao salvar categorias.' })
+        } finally {
+            setSalvandoCategorias(false)
+        }
+    }
+
+    // alterna entre ativo/inativo o usuário selecionado
+    async function handleToggleStatus() {
+        if (!selecionado) return
+        const novoStatus = !selecionado.ativo
+        setSalvandoStatus(true)
+        setMensagemStatus(null)
+        try {
+            await definirStatusUsuario(selecionado.usuarioid, novoStatus)
+            setUsuarios(prev => prev.map(u => u.usuarioid === selecionado.usuarioid ? { ...u, ativo: novoStatus } : u))
+            setSelecionado(prev => prev ? { ...prev, ativo: novoStatus } : prev)
+            setMensagemStatus({ tipo: 'sucesso', texto: novoStatus ? 'Usuário reativado!' : 'Usuário desativado!' })
+        } catch (err) {
+            const motivo = err.response?.data?.message || err.response?.data?.error
+            setMensagemStatus({ tipo: 'erro', texto: motivo ? `Erro: ${motivo}` : 'Erro ao atualizar status.' })
+        } finally {
+            setSalvandoStatus(false)
+        }
+    }
 
     // aplica busca por texto e filtro de tipo
     const filtrados = useMemo(() => {
@@ -187,6 +255,9 @@ export default function Usuarios() {
                                                 >
                                                     {TIPO_LABEL[u.tipo] || u.tipo}
                                                 </span>
+                                                {u.ativo === false && (
+                                                    <span className={styles.inativoBadge}>Inativo</span>
+                                                )}
                                             </td>
                                             <td className={styles.acoes} onClick={e => e.stopPropagation()}>
                                                 <button
@@ -254,6 +325,27 @@ export default function Usuarios() {
                                 </span>
                             </div>
 
+                            {/* ativar/desativar o acesso do usuário ao sistema */}
+                            <div className={styles.painelSecao}>
+                                <div className={styles.statusRow}>
+                                    <span className={selecionado.ativo === false ? styles.statusInativo : styles.statusAtivo}>
+                                        {selecionado.ativo === false ? '● Inativo' : '● Ativo'}
+                                    </span>
+                                    <button
+                                        className={selecionado.ativo === false ? styles.btnReativar : styles.btnDesativar}
+                                        onClick={handleToggleStatus}
+                                        disabled={salvandoStatus}
+                                    >
+                                        {salvandoStatus ? 'Salvando...' : selecionado.ativo === false ? 'Reativar usuário' : 'Desativar usuário'}
+                                    </button>
+                                </div>
+                                {mensagemStatus && (
+                                    <span className={`${styles.categoriasMensagem} ${styles[mensagemStatus.tipo]}`}>
+                                        {mensagemStatus.texto}
+                                    </span>
+                                )}
+                            </div>
+
                             <div className={styles.painelSecao}>
                                 <span className={styles.painelLabel}>E-mail</span>
                                 <span className={styles.painelValue}>{selecionado.email}</span>
@@ -268,6 +360,37 @@ export default function Usuarios() {
                                 <span className={styles.painelLabel}>CPF</span>
                                 <span className={styles.painelValue}>{selecionado.cpf || '—'}</span>
                             </div>
+
+                            {/* só prestador atende por categoria de ocorrência */}
+                            {selecionado.tipo === 'prestador' && (
+                                <div className={styles.painelSecao}>
+                                    <span className={styles.painelLabel}>Categorias de atuação</span>
+                                    <div className={styles.categoriasLista}>
+                                        {categoriasDisponiveis.map(c => (
+                                            <label key={c.categoriaid} className={styles.categoriaCheckbox}>
+                                                <input
+                                                    type="checkbox"
+                                                    checked={categoriasSelecionadas.includes(c.categoriaid)}
+                                                    onChange={() => toggleCategoria(c.categoriaid)}
+                                                />
+                                                {c.nome}
+                                            </label>
+                                        ))}
+                                    </div>
+                                    {mensagemCategorias && (
+                                        <span className={`${styles.categoriasMensagem} ${styles[mensagemCategorias.tipo]}`}>
+                                            {mensagemCategorias.texto}
+                                        </span>
+                                    )}
+                                    <button
+                                        className={styles.btnSalvarCategorias}
+                                        onClick={handleSalvarCategorias}
+                                        disabled={salvandoCategorias}
+                                    >
+                                        {salvandoCategorias ? 'Salvando...' : 'Salvar categorias'}
+                                    </button>
+                                </div>
+                            )}
                         </div>
                     )}
                 </div>

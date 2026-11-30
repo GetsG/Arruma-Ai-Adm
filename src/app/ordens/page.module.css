@@ -339,6 +339,11 @@
     color: #111827;
 }
 
+.painelHeaderAcoes {
+    display: flex;
+    gap: 2px;
+}
+
 .painelEditar {
     background: none;
     border: none;
@@ -351,6 +356,20 @@
 
 .painelEditar:hover {
     background: #f3f4f6;
+}
+
+.painelExcluir {
+    background: none;
+    border: none;
+    cursor: pointer;
+    font-size: 15px;
+    padding: 4px;
+    border-radius: 6px;
+    line-height: 1;
+}
+
+.painelExcluir:hover {
+    background: #fef2f2;
 }
 
 .painelSubheader {
@@ -632,4 +651,83 @@
 
 .painelLinkOrigem:hover {
     color: #374151;
+}
+
+/* ── Modal de confirmação (excluir OS) ── */
+.modalOverlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(17, 24, 39, 0.5);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+    padding: 20px;
+}
+
+.modalCard {
+    background: #fff;
+    border-radius: 12px;
+    padding: 24px;
+    width: 380px;
+    max-width: 100%;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+
+    h3 {
+        font-size: 16px;
+        font-weight: 700;
+        color: #111827;
+        margin-bottom: 8px;
+    }
+
+    p {
+        font-size: 13px;
+        color: #6b7280;
+        line-height: 1.5;
+        margin-bottom: 20px;
+    }
+}
+
+.modalErro {
+    color: #dc2626 !important;
+    font-weight: 600;
+}
+
+.modalAcoes {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+}
+
+.modalAcoes button {
+    padding: 8px 16px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.modalAcoes button:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.modalCancelarBtn {
+    background: #fff;
+    border: 1px solid #d1d5db;
+    color: #374151;
+}
+
+.modalCancelarBtn:hover:not(:disabled) {
+    border-color: #9ca3af;
+}
+
+.modalExcluirBtn {
+    background: #dc2626;
+    border: none;
+    color: #fff;
+}
+
+.modalExcluirBtn:hover:not(:disabled) {
+    background: #b91c1c;
 }

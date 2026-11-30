@@ -11,23 +11,6 @@ import MapGoiania from "../components/Map/MapGoianiaWrapper";
 import { reports } from "../services/reports";
 import Loading from "../components/Loading/Loading";
 
-const MAPA_CATEGORIAS = {
-    'buraco na via':  'Buraco na via',
-    'buraco na rua':  'Buraco na via',
-    'iluminação':     'Iluminação',
-    'iluminacao':     'Iluminação',
-    'saneamento':     'Saneamento',
-    'segurança':      'Segurança',
-    'seguranca':      'Segurança',
-    'transporte':     'Transporte',
-}
-
-// a categoria vem em texto livre da API — essa função padroniza pro nome que o app usa
-function normalizarCategoria(categoria) {
-    if (!categoria) return null
-    return MAPA_CATEGORIAS[categoria.toLowerCase()] ?? null
-}
-
 // Mesmas cores já usadas em /ocorrencias, para manter o padrão visual do app
 const STATUS_COLOR = {
     'Pendente':      '#6b7280',
@@ -37,7 +20,26 @@ const STATUS_COLOR = {
     'Atribuído':     '#d97706',
     'Cancelado':     '#dc2626',
 }
-const STATUS_LISTA = Object.keys(STATUS_COLOR)
+
+// status canônico por versão sem acento/caixa — a API às vezes manda "Atribuido" ou "Em analise" sem acento
+const STATUS_CANONICO = {
+    'pendente':      'Pendente',
+    'em andamento':  'Em andamento',
+    'resolvido':     'Resolvido',
+    'em analise':    'Em análise',
+    'atribuido':     'Atribuído',
+    'cancelado':     'Cancelado',
+}
+
+// remove acento e deixa minúsculo, pra comparar sem depender de como a API formatou o texto
+function normalizarTexto(str) {
+    return (str || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim()
+}
+
+// padroniza o status pro nome canônico (com acento) que o app usa nas cores/legendas
+function normalizarStatus(status) {
+    return STATUS_CANONICO[normalizarTexto(status)] || status || 'Pendente'
+}
 
 // Mesmas cores usadas nos ícones do mapa (MapGoiania -> ICONES_TIPO)
 const TIPO_COLOR = {
@@ -67,9 +69,9 @@ export default function dashboard(){
                     lng: o.endereco?.longitude ? parseFloat(o.endereco.longitude) : null,
                     titulo: o.endereco?.rua || o.endereco?.ponto_referencia || '',
                     descricao: o.descricao,
-                    tipo: normalizarCategoria(o.categoria),
+                    tipo: o.categoria?.trim() || null,
                     validado: o.validado ?? false,
-                    status: o.status || 'Pendente',
+                    status: normalizarStatus(o.status),
                 }))
                 setOcorrencias(normalizados)
             })
@@ -91,29 +93,36 @@ export default function dashboard(){
 
     const total = ocorrenciasFiltradas.length
 
-    // conta quantas ocorrências tem em cada status, pro gráfico de pizza
+    // conta quantas ocorrências tem em cada status, pro gráfico de pizza — os grupos vêm dos dados reais
+    // (não de uma lista fixa), assim a soma das fatias sempre bate com o total, mesmo se aparecer um status novo
     const porStatus = useMemo(() => {
         const contagem = {}
         ocorrenciasFiltradas.forEach(o => {
             contagem[o.status] = (contagem[o.status] || 0) + 1
         })
-        return STATUS_LISTA
-            .map(status => ({ status, cor: STATUS_COLOR[status], qtd: contagem[status] || 0 }))
-            .filter(item => item.qtd > 0)
+        return Object.entries(contagem)
+            .map(([status, qtd]) => ({ status, cor: STATUS_COLOR[status] || '#9ca3af', qtd }))
+            .sort((a, b) => b.qtd - a.qtd)
     }, [ocorrenciasFiltradas])
 
     // mesma ideia, mas agrupando por categoria, pro gráfico de barras
     const porTipo = useMemo(() => {
         const contagem = {}
         ocorrenciasFiltradas.forEach(o => {
-            const tipo = o.tipo || 'Outro'
+            const tipo = o.tipo || 'Sem categoria'
             contagem[tipo] = (contagem[tipo] || 0) + 1
         })
-        return Object.keys(TIPO_COLOR)
-            .map(tipo => ({ tipo, cor: TIPO_COLOR[tipo], qtd: contagem[tipo] || 0 }))
-            .filter(item => item.qtd > 0)
+        return Object.entries(contagem)
+            .map(([tipo, qtd]) => ({ tipo, cor: TIPO_COLOR[tipo] || '#6b7280', qtd }))
             .sort((a, b) => b.qtd - a.qtd)
     }, [ocorrenciasFiltradas])
+
+    // categorias que realmente existem nos dados, pro filtro (em vez de uma lista fixa que pode ficar desatualizada)
+    const tiposDisponiveis = useMemo(() => {
+        const vistos = new Set()
+        ocorrencias.forEach(o => { if (o.tipo) vistos.add(o.tipo) })
+        return Array.from(vistos).sort((a, b) => a.localeCompare(b, 'pt-BR'))
+    }, [ocorrencias])
 
     const validadas = ocorrenciasFiltradas.filter(o => o.validado === true).length
     const naoValidadas = total - validadas
@@ -140,11 +149,9 @@ export default function dashboard(){
                     <InputLabel>Tipo de ocorrência</InputLabel>
                     <Select label="Tipo de ocorrência" value={tipoOcorrencia} onChange={(e) => setTipoOcorrencia(e.target.value)}>
                         <MenuItem value="todas">Todas</MenuItem>
-                        <MenuItem value="Buraco na via">Buraco na via</MenuItem>
-                        <MenuItem value="Iluminação">Iluminação</MenuItem>
-                        <MenuItem value="Saneamento">Saneamento</MenuItem>
-                        <MenuItem value="Segurança">Segurança</MenuItem>
-                        <MenuItem value="Transporte">Transporte</MenuItem>
+                        {tiposDisponiveis.map(tipo => (
+                            <MenuItem key={tipo} value={tipo}>{tipo}</MenuItem>
+                        ))}
                     </Select>
                 </FormControl>
             </div>

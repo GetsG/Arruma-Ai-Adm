@@ -7,6 +7,7 @@ import { SparkLineChart } from '@mui/x-charts/SparkLineChart'
 import Nav from "../components/Nav/Nav"
 import { useAuth } from "@/hooks/useAuth"
 import { categories } from "../services/category"
+import { PieChart } from '@mui/x-charts/PieChart'
 import {
     relatorioKpis,
     relatorioAbertasResolvidas,
@@ -15,6 +16,10 @@ import {
     relatorioTempoResolucao,
     relatorioOsPrazo,
     relatorioCargaPrestadores,
+    relatorioComparativo,
+    relatorioInteligente,
+    baixarRelatorioPdf,
+    abrirInteligenteHtml,
 } from "../services/relatorios"
 import styles from "./page.module.css"
 import Image from "next/image"
@@ -27,6 +32,8 @@ import Dunger from "../../../public/dunger.png"
 import Log from "../../../public/log.png"
 import Timer from "../../../public/timer.png"
 import Equipe from "../../../public/equipe.png"
+import Paste from "../../../public/paste.png"
+import Sino from "../../../public/sino.png"
 
 // um card por relatório — cada um busca só o próprio endpoint quando é aberto
 const TIPOS_RELATORIO = [
@@ -72,9 +79,21 @@ const TIPOS_RELATORIO = [
         descricao: 'Quantidade de O.S. em aberto e concluídas por prestador, e quem está sobrecarregado.',
         icone: Equipe,
     },
+    {
+        chave: 'comparativo',
+        titulo: 'Comparativo (mês x mês / ano x ano)',
+        descricao: 'Compara os indicadores do período atual com o anterior e aponta o que melhorou ou piorou.',
+        icone: Paste,
+    },
+    {
+        chave: 'inteligente',
+        titulo: 'Relatório inteligente',
+        descricao: 'Índice de eficiência, destaques automáticos, equipe envolvida e gráficos do período.',
+        icone: Sino,
+    },
 ]
 
-// quais filtros fazem sentido pra cada relatório (os dois últimos só aceitam categoria na API)
+// quais filtros fazem sentido pra cada relatório ('comparativo' tem filtro próprio, tratado à parte)
 const FILTROS_POR_RELATORIO = {
     kpis: ['categoria', 'bairro', 'periodo'],
     'abertas-resolvidas': ['categoria', 'bairro', 'periodo'],
@@ -83,6 +102,8 @@ const FILTROS_POR_RELATORIO = {
     'tempo-resolucao': ['categoria', 'bairro', 'periodo'],
     'os-prazo': ['categoria'],
     'carga-prestadores': ['categoria'],
+    comparativo: [],
+    inteligente: ['periodo'],
 }
 
 // ordem fixa dos cards de KPI, cada um com a cor da sparkline
@@ -121,12 +142,26 @@ const DISTRIBUICAO_LABEL = {
     sem_carga: 'Sem carga',
 }
 
+const AVALIACAO_COR = { melhorou: '#16a34a', piorou: '#dc2626', neutra: '#6b7280' }
+
+const CLASSIFICACAO_COR = { 'Ótimo': '#16a34a', 'Bom': '#2563eb', 'Atenção': '#d97706', 'Crítico': '#dc2626' }
+
+const DESTAQUE_COR = { alerta: '#dc2626', atencao: '#d97706', positivo: '#16a34a', info: '#2563eb' }
+
 // formata o valor do KPI conforme a unidade que a API manda
 function formatarValorKpi(kpi) {
     if (kpi?.valor == null) return '—'
     if (kpi.unidade === 'percentual') return `${kpi.valor.toFixed(1)}%`
     if (kpi.unidade === 'horas') return `${kpi.valor.toFixed(1)}h`
     return String(Math.round(kpi.valor))
+}
+
+// mesma lógica, mas pros indicadores do comparativo e do relatório inteligente
+function formatarValorUnidade(valor, unidade) {
+    if (valor == null) return '—'
+    if (unidade === 'percentual') return `${valor.toFixed(1)}%`
+    if (unidade === 'horas') return `${valor.toFixed(1)}h`
+    return String(Math.round(valor))
 }
 
 // "-5h atrasada" ou "32h restantes" — passa pra dias quando é bastante tempo
@@ -160,6 +195,15 @@ export default function Relatorios() {
     const [tempoResolucao, setTempoResolucao] = useState(null)
     const [osPrazo, setOsPrazo] = useState(null)
     const [cargaPrestadores, setCargaPrestadores] = useState(null)
+    const [comparativo, setComparativo] = useState(null)
+    const [inteligente, setInteligente] = useState(null)
+
+    // filtro próprio do comparativo (mês/ano de referência, não entra no FILTROS_POR_RELATORIO genérico)
+    const [comparativoPeriodo, setComparativoPeriodo] = useState('mes')
+    const [comparativoReferencia, setComparativoReferencia] = useState('')
+
+    const [baixandoPdf, setBaixandoPdf] = useState(false)
+    const [abrindoHtml, setAbrindoHtml] = useState(false)
 
     // categorias pro filtro
     useEffect(() => {
@@ -188,6 +232,11 @@ export default function Relatorios() {
             'tempo-resolucao': () => relatorioTempoResolucao({ ...filtroBase, data_inicio: dataInicio, data_fim: dataFim }).then(setTempoResolucao),
             'os-prazo': () => relatorioOsPrazo({ categoriaid: filtroCategoriaId || undefined }).then(setOsPrazo),
             'carga-prestadores': () => relatorioCargaPrestadores({ categoriaid: filtroCategoriaId || undefined }).then(setCargaPrestadores),
+            'comparativo': () => relatorioComparativo({
+                periodo: comparativoPeriodo,
+                referencia: comparativoReferencia || undefined,
+            }).then(setComparativo),
+            'inteligente': () => relatorioInteligente({ dias: filtroDias }).then(setInteligente),
         }
 
         buscas[chave]()
@@ -196,6 +245,39 @@ export default function Relatorios() {
                 setErro('Não foi possível carregar o relatório. Tente novamente.')
             })
             .finally(() => setCarregando(false))
+    }
+
+    // baixa o PDF do relatório comparativo ou do inteligente, com os filtros atuais
+    async function handleBaixarPdf() {
+        setBaixandoPdf(true)
+        try {
+            if (relatorioAtivo === 'comparativo') {
+                await baixarRelatorioPdf('/relatorios/comparativo', {
+                    periodo: comparativoPeriodo,
+                    referencia: comparativoReferencia || undefined,
+                }, `relatorio-comparativo-${comparativoReferencia || 'atual'}.pdf`)
+            } else if (relatorioAtivo === 'inteligente') {
+                await baixarRelatorioPdf('/relatorios/inteligente', { dias: filtroDias }, 'relatorio-inteligente.pdf')
+            }
+        } catch (err) {
+            console.error('Erro ao baixar PDF:', err)
+            setErro('Não foi possível gerar o PDF. Tente novamente.')
+        } finally {
+            setBaixandoPdf(false)
+        }
+    }
+
+    // abre a versão HTML interativa do relatório inteligente numa aba nova
+    async function handleAbrirInteligenteHtml() {
+        setAbrindoHtml(true)
+        try {
+            await abrirInteligenteHtml({ dias: filtroDias })
+        } catch (err) {
+            console.error('Erro ao abrir relatório interativo:', err)
+            setErro('Não foi possível abrir a versão interativa.')
+        } finally {
+            setAbrindoHtml(false)
+        }
     }
 
     // toda vez que troca de aba, busca os dados dela com os filtros que já estiverem definidos
@@ -257,47 +339,96 @@ export default function Relatorios() {
 
                         <div className={styles.resultadoHeader}>
                             <h3>{TIPOS_RELATORIO.find(t => t.chave === relatorioAtivo)?.titulo}</h3>
+                            {(relatorioAtivo === 'comparativo' || relatorioAtivo === 'inteligente') && (
+                                <div className={styles.botoesExportar}>
+                                    {relatorioAtivo === 'inteligente' && (
+                                        <button className={styles.btnExportar} onClick={handleAbrirInteligenteHtml} disabled={abrindoHtml}>
+                                            {abrindoHtml ? 'Abrindo...' : '🖥️ Ver interativo'}
+                                        </button>
+                                    )}
+                                    <button className={styles.btnExportarPdf} onClick={handleBaixarPdf} disabled={baixandoPdf}>
+                                        {baixandoPdf ? 'Gerando PDF...' : '📄 Baixar PDF'}
+                                    </button>
+                                </div>
+                            )}
                         </div>
 
-                        {/* só mostra os filtros que esse relatório realmente aceita */}
-                        <div className={styles.filtrosRelatorio}>
-                            {filtrosAtivos.includes('categoria') && (
+                        {/* comparativo tem filtro próprio (mês/ano de referência), os outros usam o bloco genérico */}
+                        {relatorioAtivo === 'comparativo' ? (
+                            <div className={styles.filtrosRelatorio}>
                                 <div className={styles.campoFiltro}>
-                                    <label>Categoria</label>
-                                    <select value={filtroCategoriaId} onChange={e => setFiltroCategoriaId(e.target.value)}>
-                                        <option value="">Todas</option>
-                                        {categoriasLista.map(c => (
-                                            <option key={c.categoriaid} value={c.categoriaid}>{c.nome}</option>
-                                        ))}
+                                    <label>Comparar por</label>
+                                    <select
+                                        value={comparativoPeriodo}
+                                        onChange={e => { setComparativoPeriodo(e.target.value); setComparativoReferencia('') }}
+                                    >
+                                        <option value="mes">Mês a mês</option>
+                                        <option value="ano">Ano a ano</option>
                                     </select>
                                 </div>
-                            )}
-                            {filtrosAtivos.includes('bairro') && (
                                 <div className={styles.campoFiltro}>
-                                    <label>Bairro</label>
-                                    <input
-                                        type="text"
-                                        value={filtroBairro}
-                                        onChange={e => setFiltroBairro(e.target.value)}
-                                        placeholder="Ex.: Setor Bueno"
-                                    />
+                                    <label>Referência</label>
+                                    {comparativoPeriodo === 'mes' ? (
+                                        <input
+                                            type="month"
+                                            value={comparativoReferencia}
+                                            onChange={e => setComparativoReferencia(e.target.value)}
+                                        />
+                                    ) : (
+                                        <input
+                                            type="number"
+                                            value={comparativoReferencia}
+                                            onChange={e => setComparativoReferencia(e.target.value)}
+                                            placeholder={`Ex.: ${new Date().getFullYear()}`}
+                                            min="2000"
+                                            max="2100"
+                                        />
+                                    )}
                                 </div>
-                            )}
-                            {filtrosAtivos.includes('periodo') && (
-                                <div className={styles.campoFiltro}>
-                                    <label>Período</label>
-                                    <select value={filtroDias} onChange={e => setFiltroDias(Number(e.target.value))}>
-                                        <option value={7}>Últimos 7 dias</option>
-                                        <option value={30}>Últimos 30 dias</option>
-                                        <option value={90}>Últimos 90 dias</option>
-                                        <option value={180}>Últimos 180 dias</option>
-                                    </select>
-                                </div>
-                            )}
-                            <button className={styles.btnExportar} onClick={() => carregarRelatorioAtivo(relatorioAtivo)} disabled={carregando}>
-                                {carregando ? 'Atualizando...' : '🔄 Aplicar filtros'}
-                            </button>
-                        </div>
+                                <button className={styles.btnExportar} onClick={() => carregarRelatorioAtivo('comparativo')} disabled={carregando}>
+                                    {carregando ? 'Atualizando...' : '🔄 Aplicar filtros'}
+                                </button>
+                            </div>
+                        ) : (
+                            <div className={styles.filtrosRelatorio}>
+                                {filtrosAtivos.includes('categoria') && (
+                                    <div className={styles.campoFiltro}>
+                                        <label>Categoria</label>
+                                        <select value={filtroCategoriaId} onChange={e => setFiltroCategoriaId(e.target.value)}>
+                                            <option value="">Todas</option>
+                                            {categoriasLista.map(c => (
+                                                <option key={c.categoriaid} value={c.categoriaid}>{c.nome}</option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                )}
+                                {filtrosAtivos.includes('bairro') && (
+                                    <div className={styles.campoFiltro}>
+                                        <label>Bairro</label>
+                                        <input
+                                            type="text"
+                                            value={filtroBairro}
+                                            onChange={e => setFiltroBairro(e.target.value)}
+                                            placeholder="Ex.: Setor Bueno"
+                                        />
+                                    </div>
+                                )}
+                                {filtrosAtivos.includes('periodo') && (
+                                    <div className={styles.campoFiltro}>
+                                        <label>Período</label>
+                                        <select value={filtroDias} onChange={e => setFiltroDias(Number(e.target.value))}>
+                                            <option value={7}>Últimos 7 dias</option>
+                                            <option value={30}>Últimos 30 dias</option>
+                                            <option value={90}>Últimos 90 dias</option>
+                                            <option value={180}>Últimos 180 dias</option>
+                                        </select>
+                                    </div>
+                                )}
+                                <button className={styles.btnExportar} onClick={() => carregarRelatorioAtivo(relatorioAtivo)} disabled={carregando}>
+                                    {carregando ? 'Atualizando...' : '🔄 Aplicar filtros'}
+                                </button>
+                            </div>
+                        )}
 
                         {erro && <p className={styles.semDados}>{erro}</p>}
 
@@ -600,6 +731,249 @@ export default function Relatorios() {
                                                 })}
                                             </div>
                                         ) : <p className={styles.semDados}>Nenhum prestador ativo encontrado.</p>}
+                                    </>
+                                )}
+
+                                {/* Comparativo: mês a mês ou ano a ano */}
+                                {relatorioAtivo === 'comparativo' && comparativo && (
+                                    <>
+                                        <p className={styles.comparativoPeriodos}>
+                                            Comparando <strong>{comparativo.atual?.rotulo}</strong> com <strong>{comparativo.anterior?.rotulo}</strong>
+                                        </p>
+
+                                        {(comparativo.resumo?.melhoraram?.length > 0 || comparativo.resumo?.pioraram?.length > 0) && (
+                                            <div className={styles.resumoCards}>
+                                                {comparativo.resumo.melhoraram?.length > 0 && (
+                                                    <div className={styles.resumoCard}>
+                                                        <span className={styles.resumoLabel}>Melhorou</span>
+                                                        <span className={styles.comparativoResumoTexto} style={{ color: '#16a34a' }}>
+                                                            {comparativo.resumo.melhoraram.join(', ')}
+                                                        </span>
+                                                    </div>
+                                                )}
+                                                {comparativo.resumo.pioraram?.length > 0 && (
+                                                    <div className={styles.resumoCard}>
+                                                        <span className={styles.resumoLabel}>Piorou</span>
+                                                        <span className={styles.comparativoResumoTexto} style={{ color: '#dc2626' }}>
+                                                            {comparativo.resumo.pioraram.join(', ')}
+                                                        </span>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        )}
+
+                                        <div className={styles.comparativoLista}>
+                                            {comparativo.indicadores?.map(ind => (
+                                                <div key={ind.indicador} className={styles.comparativoItem}>
+                                                    <span className={styles.comparativoTitulo}>{ind.titulo}</span>
+                                                    <div className={styles.comparativoValores}>
+                                                        <span className={styles.comparativoAtual}>{formatarValorUnidade(ind.atual, ind.unidade)}</span>
+                                                        <span className={styles.comparativoAnterior}>era {formatarValorUnidade(ind.anterior, ind.unidade)}</span>
+                                                        {ind.variacao_pct != null && (
+                                                            <span className={styles.comparativoBadge} style={{ color: AVALIACAO_COR[ind.avaliacao] || '#6b7280' }}>
+                                                                {ind.variacao_pct > 0 ? '+' : ''}{ind.variacao_pct.toFixed(0)}%
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+
+                                        {comparativo.categorias?.length > 0 && (
+                                            <>
+                                                <h4 className={styles.subTitulo}>Ocorrências por categoria</h4>
+                                                <GraficoBarras
+                                                    layout="horizontal"
+                                                    height={Math.max(160, comparativo.categorias.length * 36)}
+                                                    yAxis={[{ scaleType: 'band', data: comparativo.categorias.map(c => c.categoria) }]}
+                                                    series={[
+                                                        { data: comparativo.categorias.map(c => c.anterior ?? 0), label: comparativo.anterior?.rotulo, color: '#9ca3af' },
+                                                        { data: comparativo.categorias.map(c => c.atual ?? 0), label: comparativo.atual?.rotulo, color: '#2d7a3a' },
+                                                    ]}
+                                                    margin={{ left: 110, right: 20, top: 10, bottom: 40 }}
+                                                />
+                                            </>
+                                        )}
+                                    </>
+                                )}
+
+                                {/* Relatório inteligente: índice de eficiência, destaques, equipe e gráficos */}
+                                {relatorioAtivo === 'inteligente' && inteligente && (
+                                    <>
+                                        <div className={styles.indiceCard}>
+                                            <div>
+                                                <span className={styles.indiceValor} style={{ color: CLASSIFICACAO_COR[inteligente.indice_eficiencia?.classificacao] || '#111827' }}>
+                                                    {inteligente.indice_eficiencia?.valor}
+                                                </span>
+                                                <span className={styles.indiceClassificacao} style={{ color: CLASSIFICACAO_COR[inteligente.indice_eficiencia?.classificacao] || '#6b7280' }}>
+                                                    {inteligente.indice_eficiencia?.classificacao}
+                                                </span>
+                                            </div>
+                                            <div className={styles.indiceComposicao}>
+                                                {inteligente.indice_eficiencia?.composicao?.map(c => (
+                                                    <div key={c.criterio} className={styles.indiceComposicaoItem}>
+                                                        <span>{c.criterio} ({c.peso}%)</span>
+                                                        <b>{c.nota?.toFixed(0)}</b>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        </div>
+
+                                        <div className={styles.resumoCards}>
+                                            <div className={styles.resumoCard}>
+                                                <span className={styles.resumoValor}>{inteligente.resumo?.ocorrencias_registradas}</span>
+                                                <span className={styles.resumoLabel}>Registradas</span>
+                                            </div>
+                                            <div className={styles.resumoCard}>
+                                                <span className={styles.resumoValor}>{inteligente.resumo?.ocorrencias_resolvidas}</span>
+                                                <span className={styles.resumoLabel}>Resolvidas</span>
+                                            </div>
+                                            <div className={styles.resumoCard}>
+                                                <span className={styles.resumoValor}>{formatarValorUnidade(inteligente.resumo?.percentual_no_prazo, 'percentual')}</span>
+                                                <span className={styles.resumoLabel}>No prazo</span>
+                                            </div>
+                                            <div className={styles.resumoCard}>
+                                                <span className={styles.resumoValor}>{formatarValorUnidade(inteligente.resumo?.tempo_medio_resolucao_horas, 'horas')}</span>
+                                                <span className={styles.resumoLabel}>Tempo médio</span>
+                                            </div>
+                                            <div className={styles.resumoCard}>
+                                                <span className={styles.resumoValor}>{inteligente.resumo?.em_aberto_agora}</span>
+                                                <span className={styles.resumoLabel}>Em aberto agora</span>
+                                            </div>
+                                            <div className={styles.resumoCard}>
+                                                <span className={styles.resumoValor} style={{ color: '#dc2626' }}>{inteligente.resumo?.atrasadas_agora}</span>
+                                                <span className={styles.resumoLabel}>Atrasadas agora</span>
+                                            </div>
+                                            <div className={styles.resumoCard}>
+                                                <span className={styles.resumoValor}>{inteligente.resumo?.os_sem_prestador}</span>
+                                                <span className={styles.resumoLabel}>OS sem prestador</span>
+                                            </div>
+                                        </div>
+
+                                        {inteligente.destaques?.length > 0 && (
+                                            <div className={styles.destaquesLista}>
+                                                {inteligente.destaques.map((d, i) => (
+                                                    <div key={i} className={styles.destaqueItem} style={{ borderLeftColor: DESTAQUE_COR[d.tipo] }}>
+                                                        <span className={styles.destaqueTitulo} style={{ color: DESTAQUE_COR[d.tipo] }}>{d.titulo}</span>
+                                                        <span className={styles.destaqueMensagem}>{d.mensagem}</span>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+
+                                        {(inteligente.equipe?.administradores?.length > 0 || inteligente.equipe?.prestadores?.length > 0) && (
+                                            <div className={styles.equipeGrid}>
+                                                {inteligente.equipe?.administradores?.length > 0 && (
+                                                    <div className={styles.equipeColuna}>
+                                                        <h4 className={styles.subTitulo}>Administradores</h4>
+                                                        {inteligente.equipe.administradores.map(a => (
+                                                            <div key={a.usuarioid} className={styles.equipeItem}>
+                                                                <span className={styles.equipeNome}>{a.nome}{a.cargo ? ` — ${a.cargo}` : ''}</span>
+                                                                <span className={styles.equipeDetalhe}>{a.ocorrencias_validadas} validadas</span>
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                )}
+                                                {inteligente.equipe?.prestadores?.length > 0 && (
+                                                    <div className={styles.equipeColuna}>
+                                                        <h4 className={styles.subTitulo}>Prestadores</h4>
+                                                        {inteligente.equipe.prestadores.map(p => (
+                                                            <div key={p.usuarioid} className={styles.equipeItem}>
+                                                                <span className={styles.equipeNome}>{p.nome}{p.cargo ? ` — ${p.cargo}` : ''}</span>
+                                                                <span className={styles.equipeDetalhe}>
+                                                                    {p.categorias?.join(', ')} • {p.os_concluidas} concluídas, {p.os_em_aberto} em aberto
+                                                                </span>
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        )}
+
+                                        {inteligente.graficos?.evolucao_diaria?.length > 0 && (
+                                            <>
+                                                <h4 className={styles.subTitulo}>Evolução diária</h4>
+                                                <LineChart
+                                                    height={220}
+                                                    xAxis={[{
+                                                        scaleType: 'point',
+                                                        data: inteligente.graficos.evolucao_diaria.map(d => new Date(d.data).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })),
+                                                    }]}
+                                                    series={[
+                                                        { data: inteligente.graficos.evolucao_diaria.map(d => d.abertas), label: 'Abertas', color: '#dc2626' },
+                                                        { data: inteligente.graficos.evolucao_diaria.map(d => d.resolvidas), label: 'Resolvidas', color: '#16a34a' },
+                                                    ]}
+                                                    margin={{ left: 40, right: 20, top: 20, bottom: 30 }}
+                                                />
+                                            </>
+                                        )}
+
+                                        <div className={styles.graficosGrid}>
+                                            {inteligente.graficos?.por_categoria?.length > 0 && (
+                                                <div className={styles.graficoBloco}>
+                                                    <h4 className={styles.subTitulo}>Por categoria</h4>
+                                                    <PieChart
+                                                        series={[{
+                                                            data: inteligente.graficos.por_categoria.map((c, i) => ({ id: i, value: c.total, label: c.categoria })),
+                                                            innerRadius: 30,
+                                                        }]}
+                                                        height={220}
+                                                    />
+                                                </div>
+                                            )}
+                                            {inteligente.graficos?.por_status?.length > 0 && (
+                                                <div className={styles.graficoBloco}>
+                                                    <h4 className={styles.subTitulo}>Por status</h4>
+                                                    <PieChart
+                                                        series={[{
+                                                            data: inteligente.graficos.por_status.map((s, i) => ({ id: i, value: s.total, label: s.status })),
+                                                            innerRadius: 30,
+                                                        }]}
+                                                        height={220}
+                                                    />
+                                                </div>
+                                            )}
+                                            {inteligente.graficos?.top_bairros?.length > 0 && (
+                                                <div className={styles.graficoBloco}>
+                                                    <h4 className={styles.subTitulo}>Top bairros</h4>
+                                                    <GraficoBarras
+                                                        layout="horizontal"
+                                                        height={200}
+                                                        yAxis={[{ scaleType: 'band', data: inteligente.graficos.top_bairros.map(b => b.bairro) }]}
+                                                        series={[{ data: inteligente.graficos.top_bairros.map(b => b.total), color: '#2d7a3a' }]}
+                                                        margin={{ left: 100, right: 20, top: 10, bottom: 20 }}
+                                                        hideLegend
+                                                    />
+                                                </div>
+                                            )}
+                                            {inteligente.graficos?.por_dia_da_semana?.length > 0 && (
+                                                <div className={styles.graficoBloco}>
+                                                    <h4 className={styles.subTitulo}>Por dia da semana</h4>
+                                                    <GraficoBarras
+                                                        height={200}
+                                                        xAxis={[{ scaleType: 'band', data: inteligente.graficos.por_dia_da_semana.map(d => d.dia) }]}
+                                                        series={[{ data: inteligente.graficos.por_dia_da_semana.map(d => d.total), color: '#2563eb' }]}
+                                                        margin={{ left: 40, right: 20, top: 10, bottom: 20 }}
+                                                        hideLegend
+                                                    />
+                                                </div>
+                                            )}
+                                            {inteligente.graficos?.carga_prestadores?.length > 0 && (
+                                                <div className={styles.graficoBloco}>
+                                                    <h4 className={styles.subTitulo}>Carga dos prestadores</h4>
+                                                    <GraficoBarras
+                                                        layout="horizontal"
+                                                        height={Math.max(160, inteligente.graficos.carga_prestadores.length * 36)}
+                                                        yAxis={[{ scaleType: 'band', data: inteligente.graficos.carga_prestadores.map(p => p.nome) }]}
+                                                        series={[
+                                                            { data: inteligente.graficos.carga_prestadores.map(p => p.os_em_aberto), label: 'Em aberto', color: '#d97706' },
+                                                            { data: inteligente.graficos.carga_prestadores.map(p => p.os_concluidas), label: 'Concluídas', color: '#16a34a' },
+                                                        ]}
+                                                        margin={{ left: 110, right: 20, top: 10, bottom: 40 }}
+                                                    />
+                                                </div>
+                                            )}
+                                        </div>
                                     </>
                                 )}
                             </>
