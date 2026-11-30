@@ -19,7 +19,6 @@ import {
     relatorioComparativo,
     relatorioInteligente,
     baixarRelatorioPdf,
-    abrirInteligenteHtml,
 } from "../services/relatorios"
 import styles from "./page.module.css"
 import Image from "next/image"
@@ -203,7 +202,6 @@ export default function Relatorios() {
     const [comparativoReferencia, setComparativoReferencia] = useState('')
 
     const [baixandoPdf, setBaixandoPdf] = useState(false)
-    const [abrindoHtml, setAbrindoHtml] = useState(false)
 
     // categorias pro filtro
     useEffect(() => {
@@ -264,19 +262,6 @@ export default function Relatorios() {
             setErro('Não foi possível gerar o PDF. Tente novamente.')
         } finally {
             setBaixandoPdf(false)
-        }
-    }
-
-    // abre a versão HTML interativa do relatório inteligente numa aba nova
-    async function handleAbrirInteligenteHtml() {
-        setAbrindoHtml(true)
-        try {
-            await abrirInteligenteHtml({ dias: filtroDias })
-        } catch (err) {
-            console.error('Erro ao abrir relatório interativo:', err)
-            setErro('Não foi possível abrir a versão interativa.')
-        } finally {
-            setAbrindoHtml(false)
         }
     }
 
@@ -341,11 +326,6 @@ export default function Relatorios() {
                             <h3>{TIPOS_RELATORIO.find(t => t.chave === relatorioAtivo)?.titulo}</h3>
                             {(relatorioAtivo === 'comparativo' || relatorioAtivo === 'inteligente') && (
                                 <div className={styles.botoesExportar}>
-                                    {relatorioAtivo === 'inteligente' && (
-                                        <button className={styles.btnExportar} onClick={handleAbrirInteligenteHtml} disabled={abrindoHtml}>
-                                            {abrindoHtml ? 'Abrindo...' : '🖥️ Ver interativo'}
-                                        </button>
-                                    )}
                                     <button className={styles.btnExportarPdf} onClick={handleBaixarPdf} disabled={baixandoPdf}>
                                         {baixandoPdf ? 'Gerando PDF...' : '📄 Baixar PDF'}
                                     </button>

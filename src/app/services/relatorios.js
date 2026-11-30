@@ -79,14 +79,3 @@ export async function baixarRelatorioPdf(caminho, params, nomeArquivo) {
     document.body.removeChild(a)
     URL.revokeObjectURL(url)
 }
-
-// abre a versão HTML interativa do relatório inteligente numa aba nova
-export async function abrirInteligenteHtml(params) {
-    const resposta = await axios.get(`${BASE_URL}/relatorios/inteligente`, {
-        params: limparParams({ ...params, formato: 'html' }),
-        headers: { Authorization: `Bearer ${getToken()}` },
-    })
-    const blob = new Blob([resposta.data], { type: 'text/html' })
-    const url = URL.createObjectURL(blob)
-    window.open(url, '_blank')
-}
