@@ -1,6 +1,7 @@
 'use client'
 import styles from "./Nav.module.css"
 
+import { useLayoutEffect, useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/hooks/useAuth";
@@ -15,6 +16,22 @@ import BarChartIcon from '@mui/icons-material/BarChart';            //Relatório
 import PeopleAltIcon from '@mui/icons-material/PeopleAlt';          //Usuários
 import SettingsIcon from '@mui/icons-material/Settings';            //Configurações
 import LogoutIcon from '@mui/icons-material/Logout';                //Sair
+import MenuIcon from '@mui/icons-material/Menu';                    //Abrir menu
+import CloseIcon from '@mui/icons-material/Close';                  //Fechar menu
+
+const TIPO_LABEL = {
+    admin: 'Administrador',
+    prestador: 'Prestador',
+}
+
+// pega as iniciais do nome pro avatarzinho do usuário logado
+function getIniciais(nome) {
+    if (!nome) return '—'
+    const partes = nome.trim().split(/\s+/)
+    const primeira = partes[0]?.[0] || ''
+    const ultima = partes.length > 1 ? partes[partes.length - 1][0] : ''
+    return (primeira + ultima).toUpperCase()
+}
 
 // menu lateral, usado em todas as telas internas. "tela" diz qual item fica destacado
 export default function Nav({tela}){
@@ -23,6 +40,19 @@ export default function Nav({tela}){
     const ehPrestador = usuario?.tipo === 'prestador'
     // enquanto o perfil não carrega, não mostra os itens admin-only (evita flash pro prestador)
     const podeVerAdmin = !carregando && !ehPrestador
+
+    // começa aberto no desktop e fechado no celular (decide isso antes de pintar, pra não "piscar")
+    const [aberto, setAberto] = useState(true)
+    useLayoutEffect(() => {
+        setAberto(window.innerWidth > 768)
+    }, [])
+
+    // reflete o estado aberto/fechado em variáveis CSS globais — é assim que as telas sabem
+    // o quanto precisam empurrar o conteúdo e dar espaço pro botão flutuante quando ele aparece
+    useLayoutEffect(() => {
+        document.documentElement.style.setProperty('--nav-offset', aberto ? '210px' : '0px')
+        document.documentElement.style.setProperty('--nav-top-pad', aberto ? '30px' : '70px')
+    }, [aberto])
 
     // limpa a sessão e volta pro login
     function handleSair() {
@@ -34,12 +64,25 @@ export default function Nav({tela}){
     }
 
     return(
-        <nav className={styles.navItems}>
+        <>
+        {/* botão pra reabrir, só existe enquanto o menu está fechado */}
+        {!aberto && (
+            <button className={styles.navToggle} onClick={() => setAberto(true)} aria-label="Abrir menu">
+                <MenuIcon/>
+            </button>
+        )}
 
-            {/* logo + nome do app no topo do menu */}
+        {/* fundo escuro atrás do menu — só aparece de verdade no celular (ver media query no CSS) */}
+        {aberto && <div className={styles.overlay} onClick={() => setAberto(false)} />}
+
+        <nav className={`${styles.navItems} ${!aberto ? styles.navFechado : ''}`}>
+
             <div className={styles.componentLogo}>
                 <Image className={styles.logo} src={Logo} alt="Logo"/>
                 <h2>Arruma Aí</h2>
+                <button className={styles.navFechar} onClick={() => setAberto(false)} title="Fechar menu" aria-label="Fechar menu">
+                    <CloseIcon fontSize="small"/>
+                </button>
             </div>
 
             {/* itens admin-only ficam escondidos pro prestador */}
@@ -84,11 +127,23 @@ export default function Nav({tela}){
                 </a>
             )}
 
+            {/* mostra quem está logado, pra não ficar na dúvida */}
+            {usuario && (
+                <div className={styles.usuarioLogado}>
+                    <div className={styles.usuarioAvatar}>{getIniciais(usuario.nome)}</div>
+                    <div className={styles.usuarioInfo}>
+                        <span className={styles.usuarioNome}>{usuario.nome}</span>
+                        <span className={styles.usuarioTipo}>{TIPO_LABEL[usuario.tipo] || usuario.tipo}</span>
+                    </div>
+                </div>
+            )}
+
             <button className={styles.navItemSair} onClick={handleSair}>
                 <LogoutIcon sx={{color: "#dc2626"}}/>
                 <p>Sair</p>
             </button>
 
         </nav>
+        </>
     )
 }

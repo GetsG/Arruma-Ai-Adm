@@ -27,6 +27,9 @@ const inter = Inter({
 export const metadata = {
   title: "Arruma Ai - Administrativo",
   description: "Sistema administrativo do Arruma Ai",
+  icons: {
+    icon: "/icon.png",
+  },
 };
 
 

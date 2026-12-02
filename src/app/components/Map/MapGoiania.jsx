@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { MapContainer, TileLayer, Marker, Popup, GeoJSON, useMapEvents } from 'react-leaflet'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
@@ -19,13 +19,6 @@ const GOIANIA_MIN_ZOOM = 10.40
 const GOIANIA_BOUNDS = [[-16.90, -49.50], [-16.45, -49.05]]
 const IBGE_GOIANIA = 5208707
 
-// Setores com hospitais próximos → área vermelha
-const SETORES_HOSPITAIS = [
-    'Setor Leste Universitário',
-    'Setor Norte Ferroviário',
-    'Setor Norte Ferroviário II',
-]
-
 const ICONES_TIPO = {
     'Buraco na via': { emoji: '🕳️', bg: '#78350F' },
     'Iluminação':    { emoji: '💡', bg: '#D97706' },
@@ -42,17 +35,6 @@ const STATUS_COLOR = {
     'Em análise':    '#7c3aed',
     'Atribuído':     '#d97706',
     'Cancelado':     '#dc2626',
-}
-
-// Remove acentos para comparação
-function normalizar(str) {
-    return str.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim()
-}
-
-// confere se o nome do setor está na lista dos que têm hospital perto
-function ehHospital(nome) {
-    const n = normalizar(nome)
-    return SETORES_HOSPITAIS.some(s => normalizar(s) === n)
 }
 
 const hospitalStyle = {
@@ -97,87 +79,6 @@ function criarIcone(tipo, validado) {
     })
 }
 
-// compara duas coordenadas com uma margem de erro pequena (ponto flutuante não bate exato)
-function coordsIguais(a, b) {
-    return Math.abs(a[0] - b[0]) < 0.000001 && Math.abs(a[1] - b[1]) < 0.000001
-}
-
-// Junta segmentos de vias em anéis fechados
-function montarAneis(segmentos) {
-    const aneis = []
-    let restantes = segmentos.map(s => [...s])
-
-    while (restantes.length > 0) {
-        let anel = [...restantes[0]]
-        restantes = restantes.slice(1)
-
-        let mudou = true
-        while (mudou) {
-            mudou = false
-            for (let i = 0; i < restantes.length; i++) {
-                const seg = restantes[i]
-                const fim = anel[anel.length - 1]
-                const ini = anel[0]
-
-                if (coordsIguais(fim, seg[0])) {
-                    anel = [...anel, ...seg.slice(1)]
-                } else if (coordsIguais(fim, seg[seg.length - 1])) {
-                    anel = [...anel, ...[...seg].reverse().slice(1)]
-                } else if (coordsIguais(ini, seg[seg.length - 1])) {
-                    anel = [...seg, ...anel.slice(1)]
-                } else if (coordsIguais(ini, seg[0])) {
-                    anel = [...[...seg].reverse(), ...anel.slice(1)]
-                } else {
-                    continue
-                }
-                restantes.splice(i, 1)
-                mudou = true
-                break
-            }
-        }
-
-        aneis.push(anel)
-    }
-
-    return aneis
-}
-
-// transforma a resposta da Overpass API (OpenStreetMap) no formato GeoJSON que o mapa entende
-function overpassParaGeoJSON(data) {
-    const features = []
-    for (const el of data.elements) {
-        if (!el.tags?.name || !ehHospital(el.tags.name)) continue
-
-        let geometry = null
-
-        if (el.type === 'way' && el.geometry) {
-            geometry = { type: 'Polygon', coordinates: [el.geometry.map(g => [g.lon, g.lat])] }
-        } else if (el.type === 'relation' && el.members) {
-            const segmentos = el.members
-                .filter(m => m.role === 'outer' && m.geometry)
-                .map(m => m.geometry.map(g => [g.lon, g.lat]))
-
-            const aneis = montarAneis(segmentos)
-
-            if (aneis.length === 1) {
-                geometry = { type: 'Polygon', coordinates: aneis }
-            } else if (aneis.length > 1) {
-                geometry = { type: 'MultiPolygon', coordinates: aneis.map(r => [r]) }
-            }
-        }
-
-        if (geometry) {
-            features.push({
-                type: 'Feature',
-                properties: { name: el.tags.name },
-                geometry,
-            })
-        }
-    }
-
-    return { type: 'FeatureCollection', features }
-}
-
 const bordaStyle = {
     color: '#1565C0',
     weight: 2.5,
@@ -204,7 +105,6 @@ export default function MapGoiania({ pontos = [], onMapClick }) {
     const router = useRouter()
     const [bordaGoiania, setBordaGoiania] = useState(null)
     const [setores, setSetores] = useState(null)
-    const overpassBuscado = useRef(false)
 
     // busca o contorno do município direto na API do IBGE
     useEffect(() => {
@@ -214,37 +114,12 @@ export default function MapGoiania({ pontos = [], onMapClick }) {
             .catch(() => {})
     }, [])
 
-    // busca os setores com hospital via Overpass e guarda em cache local (consulta é pesada e não muda)
+    // setores com hospital perto já vêm prontos num arquivo estático (ver public/setores-goiania.json) —
+    // isso era buscado ao vivo na Overpass API, mas ela é instável e ficava fora do ar às vezes
     useEffect(() => {
-        if (overpassBuscado.current) return
-        overpassBuscado.current = true
-
-        const CACHE_KEY = 'setores_goiania_v1'
-        const cached = localStorage.getItem(CACHE_KEY)
-        if (cached) {
-            setSetores(JSON.parse(cached))
-            return
-        }
-
-        const query = `
-[out:json][timeout:30];
-area["name"="Goiânia"]["boundary"="administrative"]->.city;
-(
-  relation["boundary"="administrative"]["admin_level"~"^(9|10|11)$"](area.city);
-);
-out geom;`
-
-        fetch('https://overpass-api.de/api/interpreter', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: `data=${encodeURIComponent(query)}`,
-        })
+        fetch('/setores-goiania.json')
             .then(r => r.json())
-            .then(data => {
-                const geojson = overpassParaGeoJSON(data)
-                localStorage.setItem(CACHE_KEY, JSON.stringify(geojson))
-                setSetores(geojson)
-            })
+            .then(setSetores)
             .catch(() => {})
     }, [])
 
